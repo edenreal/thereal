@@ -1,0 +1,44 @@
+name: Keep scheduled workflows active
+on:
+  schedule:
+    - cron: '37 5 * * 3'
+  workflow_dispatch:
+    inputs:
+      refresh_now:
+        description: 'Verify write access with one empty commit'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: schedule-keepalive
+jobs:
+  refresh:
+    if: github.repository == 'edenreal/thereal' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Refresh main after 35 days without a commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REFRESH_NOW: ${{ inputs.refresh_now }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          head=$(gh api "$repo/commits/main")
+          parent=$(jq -er '.sha' <<< "$head")
+          tree=$(jq -er '.commit.tree.sha' <<< "$head")
+          last=$(jq -er '.commit.committer.date' <<< "$head")
+          age=$(( $(date +%s) - $(date -d "$last" +%s) ))
+          if [[ "$REFRESH_NOW" != true ]] && (( age >= 0 && age < 35*86400 )); then
+            echo "Recent activity on main ($last). No commit needed."
+            exit 0
+          fi
+          sha=$(gh api "$repo/git/commits" -X POST \
+            -f message='chore: keep scheduled workflows active' \
+            -f "tree=$tree" -f "parents[]=$parent" --jq '.sha')
+          gh api "$repo/git/refs/heads/main" -X PATCH -f "sha=$sha" -F force=false --jq '.object.sha'
+          test "$(gh api "$repo/git/commits/$sha" --jq '.tree.sha')" = "$tree"
+          echo "Refreshed main without file changes: $sha"
