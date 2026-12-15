@@ -1,12 +1,21 @@
 # .github/workflows/lodging-monitor.yml
 name: 숙박 매물 감시
+run-name: ${{ inputs.read_check && 'monitor-read-check' || '숙박 매물 감시' }}
+concurrency:
+  group: lodging-card-monitor
+  cancel-in-progress: false
 on:
   schedule:
     # CRM 광고 갱신(집 PC)이 한국 09:00·14:00. GitHub 예약 실행은 2~5시간씩 밀려서(2026-10 실측: 07시 예약 → 09:26 시작, 19시 예약 → 23:55 시작) 일찍 걸어 둠.
     # 저녁 글은 다음 날 새벽 실행에 잡힘(14일 안 글은 다 봄). 2026-10-23 변경(이전 07시·19시).
-    - cron: '0 19 * * *'    # UTC 19:00 = 한국 새벽 4시 → 09시 갱신 전에 끝나게
-    - cron: '0 1 * * *'     # UTC 01:00 = 한국 오전 10시 → 14시 갱신 전에 끝나게
+    - cron: '17 19 * * *'   # KST 04:17
+    - cron: '23 1 * * *'    # KST 10:23
   workflow_dispatch:          # 수동 실행 버튼
+    inputs:
+      read_check:
+        description: '읽기 검사만 실행 (수집·GPT·시트 쓰기 없음)'
+        type: boolean
+        default: false
 jobs:
   monitor:
     runs-on: ubuntu-latest
@@ -21,8 +30,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install gspread google-auth requests feedparser openai
+      - name: Test parser
+        run: python -m unittest test_monitor_quality
       - name: Run monitor
         env:
+          MONITOR_READ_CHECK: ${{ inputs.read_check && 'true' || 'false' }}
           GCP_CREDENTIALS_JSON: ${{ secrets.GCP_CREDENTIALS_JSON }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: python naver_lodging_monitor.py
